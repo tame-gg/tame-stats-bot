@@ -13,7 +13,7 @@ const selfCheckEnabled =
 /**
  * Hits `/api/bot/resolve/Notch` once at startup. Notch is a guaranteed-real
  * Mojang account that resolves cleanly when the bot token is valid, so a
- * non-401 response confirms the bot can talk to tame.gg/api AND the
+ * non-401 response confirms the bot can talk to the tame.gg API AND the
  * shared TAME_BOT_TOKEN matches. We fail-fast on 401 because every slash
  * command would otherwise return generic errors and the cause would be
  * invisible until someone reads the logs.

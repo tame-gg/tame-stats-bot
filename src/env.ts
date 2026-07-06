@@ -4,7 +4,15 @@ const envSchema = z.object({
   DISCORD_TOKEN: z.string().min(1),
   DISCORD_APP_ID: z.string().min(1),
   DISCORD_DEV_GUILD_ID: z.preprocess((value) => (value === "" ? undefined : value), z.string().min(1).optional()),
-  TAME_API_BASE: z.string().url().default("https://www.tame.gg/stats"),
+  /** JSON API host. Defaults to the Ubuntu stats API. */
+  TAME_API_BASE_URL: z.string().url().optional(),
+  /** Public stats site base (player pages, OG image paths). */
+  TAME_STATS_BASE: z.string().url().optional(),
+  /**
+   * Legacy combined base (e.g. `https://www.tame.gg/stats`). When set without
+   * `TAME_API_BASE_URL`, API calls use the origin with `/stats` stripped.
+   */
+  TAME_API_BASE: z.string().url().optional(),
   TAME_BOT_TOKEN: z.string().min(1),
   DATABASE_PATH: z.string().min(1).default("./data/bot.db"),
   LOG_LEVEL: z
@@ -30,4 +38,49 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-export const env = parsed.data;
+function stripTrailingSlashes(url: string): string {
+  return url.replace(/\/+$/, "");
+}
+
+/**
+ * Resolve API vs stats-site bases. Prefer `TAME_API_BASE_URL` (Ubuntu direct);
+ * fall back to legacy `TAME_API_BASE` for gradual migration off Vercel.
+ */
+function resolveTameUrls(input: z.infer<typeof envSchema>): { apiBaseUrl: string; statsBaseUrl: string } {
+  const legacy = input.TAME_API_BASE ? stripTrailingSlashes(input.TAME_API_BASE) : undefined;
+  const explicitApi = input.TAME_API_BASE_URL ? stripTrailingSlashes(input.TAME_API_BASE_URL) : undefined;
+  const explicitStats = input.TAME_STATS_BASE ? stripTrailingSlashes(input.TAME_STATS_BASE) : undefined;
+
+  if (explicitApi) {
+    return {
+      apiBaseUrl: explicitApi,
+      statsBaseUrl: explicitStats ?? "https://tame.gg/stats",
+    };
+  }
+
+  if (legacy) {
+    const statsBaseUrl = legacy.endsWith("/stats") ? legacy : `${legacy}/stats`;
+    return {
+      apiBaseUrl: statsBaseUrl.replace(/\/stats$/, ""),
+      statsBaseUrl,
+    };
+  }
+
+  return {
+    apiBaseUrl: "https://api.tame.gg",
+    statsBaseUrl: explicitStats ?? "https://tame.gg/stats",
+  };
+}
+
+const tameUrls = resolveTameUrls(parsed.data);
+
+/** Origin for tame.gg web APIs gated by `hasAllowedAppOrigin` (not api.tame.gg). */
+export const tameSiteOrigin = new URL(
+  tameUrls.statsBaseUrl.replace(/\/stats$/, "") || "https://tame.gg",
+).origin;
+
+export const env = {
+  ...parsed.data,
+  tameApiBaseUrl: tameUrls.apiBaseUrl,
+  tameStatsBaseUrl: tameUrls.statsBaseUrl,
+};

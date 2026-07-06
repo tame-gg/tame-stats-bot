@@ -13,7 +13,7 @@ come online.
    ```
 2. Copy `.env.example` to `.env` and fill in `DISCORD_TOKEN`, `DISCORD_APP_ID`,
    and `TAME_BOT_TOKEN`. The token must match the `TAME_BOT_TOKEN` set on
-   tame.gg — generate with `openssl rand -base64 48`.
+   tame.gg (Ubuntu API + Vercel) — generate with `openssl rand -base64 48`.
 3. Register slash commands (one-shot, run after every command schema change):
    ```sh
    bun run register
@@ -74,8 +74,21 @@ External Emojis, Read Message History, Use Slash Commands.
 
 ## API notes
 
-`TAME_API_BASE` defaults to `https://tame.gg/stats`. API routes are called on
-the same origin at `https://tame.gg/api/...`. Routes:
+**Recommended:** call `https://api.tame.gg` directly (`TAME_API_BASE_URL`, the
+default). Same `Authorization: Bearer` auth, lower latency, and no double-proxy
+through Vercel. Player links and OG images still use `TAME_STATS_BASE`
+(`https://tame.gg/stats`).
+
+For gradual migration, set `TAME_API_BASE_URL=https://tame.gg` or use legacy
+`TAME_API_BASE=https://www.tame.gg/stats` (API derived by stripping `/stats`).
+
+| Env var | Default | Purpose |
+| ------- | ------- | ------- |
+| `TAME_API_BASE_URL` | `https://api.tame.gg` | JSON `/api/*` calls |
+| `TAME_STATS_BASE` | `https://tame.gg/stats` | Site URLs, OG image paths |
+| `TAME_BOT_TOKEN` | *(required)* | Bearer auth for `/api/bot/*` |
+
+Routes (paths unchanged on Ubuntu API):
 
 | Endpoint                           | Auth        | Purpose                              |
 | ---------------------------------- | ----------- | ------------------------------------ |
@@ -85,7 +98,7 @@ the same origin at `https://tame.gg/api/...`. Routes:
 | `GET /api/bot/search?q=&limit=`    | bot bearer  | Tracked-roster prefix search         |
 | `GET /api/bot/leaderboard?limit=`  | bot bearer  | Top-N Bedwars leaderboard preview    |
 | `GET /api/bot/recent?limit=`       | bot bearer  | Most-recently-added tracked players  |
-| `GET /api/bot/guild?name=`         | bot bearer  | Hypixel guild summary (no members)   |
+| `GET /api/bot/guild?q=`            | bot bearer  | Hypixel guild summary + members      |
 | `GET /api/hypixel-status`          | public      | Hypixel network status (used by /serverstatus) |
 | `GET /{ign}/opengraph-image`       | public      | OG image used in `/stats` embeds     |
 | `GET /api/og/compare?igns=a,b`     | public      | OG image used in `/compare` embeds   |

@@ -1,4 +1,4 @@
-import { env } from "../env.ts";
+import { env, tameSiteOrigin } from "../env.ts";
 import { log } from "../log.ts";
 import type { PresenceConfig } from "../presence.ts";
 
@@ -291,10 +291,10 @@ export type HypixelNetworkStatus = {
   fetchedAt: number;
 };
 
-const statsBaseUrl = env.TAME_API_BASE.replace(/\/+$/, "");
-const apiBaseUrl = statsBaseUrl.replace(/\/stats$/, "");
-/** Origin header for tame.gg web APIs gated by `hasAllowedAppOrigin`. */
-const appOrigin = new URL(apiBaseUrl).origin;
+const statsBaseUrl = env.tameStatsBaseUrl;
+const apiBaseUrl = env.tameApiBaseUrl;
+/** Origin header for origin-gated web APIs when calling api.tame.gg directly. */
+const appOrigin = tameSiteOrigin;
 
 export class TameApiError extends Error {
   constructor(
@@ -338,10 +338,10 @@ function isRetryableTameError(err: TameApiError): boolean {
 }
 
 /**
- * Fetch a JSON endpoint on tame.gg/api with retries for transient failures,
+ * Fetch a JSON endpoint on the tame.gg API with retries for transient failures,
  * structured timing logs, and a typed error surface so callers can distinguish
  * "this player just doesn't exist" (404) from "the bot is misconfigured" (401)
- * from "tame.gg/api is having a moment" (5xx / network / timeout / 429).
+ * from "the API is having a moment" (5xx / network / timeout / 429).
  */
 async function requestJson<T>(path: string, opts: RequestOpts): Promise<T> {
   const url = `${apiBaseUrl}${path}`;
@@ -437,8 +437,10 @@ async function requestJson<T>(path: string, opts: RequestOpts): Promise<T> {
 }
 
 /**
- * Fetch a JSON endpoint on tame.gg that requires a browser-style Origin
- * header (`/api/leaderboard`, `/api/tracked`, `/api/denicker/*`, …).
+ * Fetch a JSON endpoint that requires a browser-style Origin header
+ * (`/api/leaderboard`, `/api/tracked`, `/api/denicker/*`, …). Sends
+ * `tameSiteOrigin` (https://tame.gg) so origin-gated routes work when the
+ * JSON host is api.tame.gg.
  */
 async function requestAppJson<T>(path: string, opts: { timeoutMs?: number } = {}): Promise<T> {
   const url = `${apiBaseUrl}${path}`;
@@ -1004,7 +1006,7 @@ export const tame = {
 
   ogCompare(igns: readonly string[]): string {
     const params = new URLSearchParams({ igns: igns.join(",") });
-    return `${apiBaseUrl}/api/og/compare?${params.toString()}`;
+    return `${appOrigin}/api/og/compare?${params.toString()}`;
   },
 
   playerUrl(ign: string): string {
@@ -1020,6 +1022,6 @@ export const tame = {
   },
 
   faviconUrl(): string {
-    return `${apiBaseUrl}/icon`;
+    return `${appOrigin}/icon`;
   },
 };
