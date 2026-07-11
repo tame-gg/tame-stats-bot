@@ -82,6 +82,14 @@ function formatTagChip(tag: TrustTag): string {
     .join("+");
   const unverified = tag.verified === false ? " (unverified)" : "";
   const base = `${glyph} ${tag.label}${unverified} (${sourceStr})`;
+  const reasonParts = uniqueSources
+    .map((s) => {
+      const r = tag.reasonsBySource?.[s] ?? (s === tag.source ? tag.reason : undefined);
+      return r ? `${TRUST_SOURCE_LABELS[s] ?? s}: ${r}` : null;
+    })
+    .filter((p): p is string => Boolean(p));
+  if (reasonParts.length > 1) return `${base}: ${reasonParts.join(" · ")}`;
+  if (reasonParts.length === 1) return `${base}: ${reasonParts[0]!.replace(/^[^:]+: /, "")}`;
   return tag.reason ? `${base}: ${tag.reason}` : base;
 }
 

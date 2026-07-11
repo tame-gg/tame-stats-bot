@@ -79,6 +79,8 @@ export type TrustTag = {
   source: TrustSource;
   sources?: TrustSource[];
   reason?: string;
+  /** Per-source reasons when the same key was reported by multiple providers. */
+  reasonsBySource?: Partial<Record<TrustSource, string>>;
   verified?: boolean;
   addedAt?: number;
   addedBy?: string;

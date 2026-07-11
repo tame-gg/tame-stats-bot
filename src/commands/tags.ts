@@ -54,6 +54,13 @@ function liveProviders(trust: PlayerTrustStatus): TrustSource[] {
   );
 }
 
+function reasonForSource(
+  tag: PlayerTrustStatus["tags"][number],
+  source: TrustSource,
+): string | undefined {
+  return tag.reasonsBySource?.[source] ?? (source === tag.source ? tag.reason : undefined);
+}
+
 function formatPlayerBlock(result: BotTagLookupResult, index: number): string {
   if (result.error || !result.ign) {
     return `**${index}.** \`${result.query}\`\n⚠️ ${result.error ?? "lookup failed"}`;
@@ -94,7 +101,8 @@ function formatPlayerBlock(result: BotTagLookupResult, index: number): string {
     if (!tags?.length) continue;
     const label = TRUST_SOURCE_LABELS[source] ?? source;
     for (const tag of tags) {
-      const reason = tag.reason ? ` - \`${tag.reason}\`` : "";
+      const sourceReason = reasonForSource(tag, source);
+      const reason = sourceReason ? ` - \`${sourceReason}\`` : "";
       const age = relativeAge(tag.addedAt);
       const added = tag.addedBy ? ` · Added by ${tag.addedBy}` : "";
       const meta = age || added ? ` (${[age, added.replace(/^ · /, "")].filter(Boolean).join(" · ")})` : "";
