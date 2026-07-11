@@ -1,5 +1,6 @@
 import { SlashCommandBuilder } from "discord.js";
 import { tame } from "../api/tame.ts";
+import { buildAppealRows } from "./tags.ts";
 import type { BotCommand } from "./types.ts";
 
 const TAG_CHOICES = [
@@ -61,9 +62,10 @@ export const tagCommand: BotCommand = {
         discordUserId: interaction.user.id,
         discordUsername: interaction.user.username,
       });
-      await interaction.editReply(
-        `Tagged **${result.tag.playerIgn}** as \`${result.tag.tagKey}\` (tame.gg). It is live on their profile now.`,
-      );
+      await interaction.editReply({
+        content: `Tagged **${result.tag.playerIgn}** as \`${result.tag.tagKey}\` (tame.gg). It is live on their profile now.`,
+        components: buildAppealRows([result.tag.playerIgn]),
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : "submit failed";
       await interaction.editReply(`Couldn't add tag — ${message}`);

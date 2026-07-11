@@ -1,4 +1,10 @@
-import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  SlashCommandBuilder,
+} from "discord.js";
 import { tame, type BotTagLookupResult, type PlayerTrustStatus, type TrustSource } from "../api/tame.ts";
 import { discordTrustGlyph } from "../embeds/flair.ts";
 import { THEME } from "../embeds/theme.ts";
@@ -17,6 +23,9 @@ const TRUST_SOURCE_LABELS: Record<TrustSource, string> = {
 };
 
 const MAX_PLAYERS = 10;
+/** Discord: 5 buttons/row × 5 rows. */
+const MAX_APPEAL_BUTTONS = 25;
+const BUTTONS_PER_ROW = 5;
 
 function splitPlayers(raw: string): string[] {
   return [
@@ -128,6 +137,29 @@ function buildTagsEmbed(results: BotTagLookupResult[]): EmbedBuilder {
     .setFooter({ text: `${results.length} player${results.length === 1 ? "" : "s"} · ${overview}` });
 }
 
+/** Link buttons to each player's stats page for appeals (Discord row limits). */
+export function buildAppealRows(igns: string[]): ActionRowBuilder<ButtonBuilder>[] {
+  const unique = [...new Set(igns.filter(Boolean))].slice(0, MAX_APPEAL_BUTTONS);
+  if (unique.length === 0) return [];
+
+  const multi = unique.length > 1;
+  const buttons = unique.map((ign) => {
+    const label = multi ? `Appeal · ${ign}`.slice(0, 80) : "Appeal";
+    return new ButtonBuilder()
+      .setLabel(label)
+      .setStyle(ButtonStyle.Link)
+      .setURL(tame.playerUrl(ign));
+  });
+
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
+  for (let i = 0; i < buttons.length; i += BUTTONS_PER_ROW) {
+    rows.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons.slice(i, i + BUTTONS_PER_ROW)),
+    );
+  }
+  return rows;
+}
+
 async function executeTags(interaction: Parameters<BotCommand["execute"]>[0]): Promise<void> {
   await interaction.deferReply();
   const raw = interaction.options.getString("players", true);
@@ -139,7 +171,11 @@ async function executeTags(interaction: Parameters<BotCommand["execute"]>[0]): P
 
   try {
     const { results } = await tame.tags(players);
-    await interaction.editReply({ embeds: [buildTagsEmbed(results)] });
+    const igns = results.filter((r) => r.ign && !r.error).map((r) => r.ign!);
+    await interaction.editReply({
+      embeds: [buildTagsEmbed(results)],
+      components: buildAppealRows(igns),
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "tags lookup failed";
     await interaction.editReply(`Couldn't fetch tags — ${message}`);
