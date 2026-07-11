@@ -1,5 +1,6 @@
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import { tame, type BotTagLookupResult, type PlayerTrustStatus, type TrustSource } from "../api/tame.ts";
+import { discordTrustGlyph } from "../embeds/flair.ts";
 import { THEME } from "../embeds/theme.ts";
 import type { BotCommand } from "./types.ts";
 
@@ -71,17 +72,24 @@ function formatPlayerBlock(result: BotTagLookupResult, index: number): string {
     }
   }
 
+  // Prefer live providers, but always include any source that actually has tags
+  // (manual tags must not vanish when upstreams are disabled).
+  const orderedSources = [
+    ...live,
+    ...[...bySource.keys()].filter((s) => !live.includes(s)),
+  ];
+
   const lines: string[] = [header];
-  for (const source of live) {
+  for (const source of orderedSources) {
     const tags = bySource.get(source);
     if (!tags?.length) continue;
-    const label = TRUST_SOURCE_LABELS[source];
+    const label = TRUST_SOURCE_LABELS[source] ?? source;
     for (const tag of tags) {
       const reason = tag.reason ? ` - \`${tag.reason}\`` : "";
       const age = relativeAge(tag.addedAt);
       const added = tag.addedBy ? ` · Added by ${tag.addedBy}` : "";
       const meta = age || added ? ` (${[age, added.replace(/^ · /, "")].filter(Boolean).join(" · ")})` : "";
-      lines.push(`**${label} Tags:** ${tag.glyph} ${tag.label}${reason}${meta}`);
+      lines.push(`**${label} Tags:** ${discordTrustGlyph(tag)} ${tag.label}${reason}${meta}`);
     }
   }
 

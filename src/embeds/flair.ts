@@ -1,4 +1,4 @@
-import type { AdminBadgeKey, PlayerPreview, PlayerTrustStatus, TrustSource, TrustSummary } from "../api/tame.ts";
+import type { AdminBadgeKey, PlayerPreview, PlayerTrustStatus, TrustSource, TrustSummary, TrustTag } from "../api/tame.ts";
 
 const ADMIN_BADGE_META: Record<AdminBadgeKey, { label: string; glyph: string }> = {
   admin: { label: "Admin", glyph: "✦" },
@@ -6,6 +6,31 @@ const ADMIN_BADGE_META: Record<AdminBadgeKey, { label: string; glyph: string }> 
   famous: { label: "Famous", glyph: "★" },
   verified: { label: "Verified", glyph: "✓" },
   linked: { label: "Linked", glyph: "⌬" },
+};
+
+/** Discord-safe glyphs — U+2139 ℹ collapses to italic "i" inside *markdown*. */
+const DISCORD_TAG_GLYPHS: Record<string, string> = {
+  confirmed_cheater: "☠",
+  blatant_cheater: "⚠",
+  closet_cheater: "⚠",
+  caution: "!",
+  sniper: "◎",
+  legit_sniper: "◎",
+  possible_sniper: "◎",
+  info: "ⓘ",
+  account: "◇",
+};
+
+const TRUST_SOURCE_LABELS: Record<TrustSource, string> = {
+  coral: "Coral",
+  urchin: "Urchin",
+  seraph: "Seraph",
+  vega: "Vega",
+  winstreak: "Winstreak",
+  antisniper: "Antisniper",
+  celestia: "Celestia",
+  astrus: "Astrus",
+  manual: "tame.gg",
 };
 
 function trustSummaryLabel(summary: TrustSummary, safelisted: boolean): string {
@@ -40,6 +65,26 @@ function trustIsVisible(trust: PlayerTrustStatus): boolean {
   return !(bothErrored || rateLimited);
 }
 
+/** Prefer Discord-safe glyph; never emit bare "i" for info tags. */
+export function discordTrustGlyph(tag: Pick<TrustTag, "key" | "glyph">): string {
+  const canonical = DISCORD_TAG_GLYPHS[tag.key];
+  if (canonical) return canonical;
+  if (!tag.glyph || tag.glyph === "i" || tag.glyph === "ℹ") return "•";
+  return tag.glyph;
+}
+
+function formatTagChip(tag: TrustTag): string {
+  const glyph = discordTrustGlyph(tag);
+  const sources = [tag.source, ...(tag.sources ?? [])];
+  const uniqueSources = [...new Set(sources)];
+  const sourceStr = uniqueSources
+    .map((s) => TRUST_SOURCE_LABELS[s] ?? s)
+    .join("+");
+  const unverified = tag.verified === false ? " (unverified)" : "";
+  const base = `${glyph} ${tag.label}${unverified} (${sourceStr})`;
+  return tag.reason ? `${base}: ${tag.reason}` : base;
+}
+
 /** Compact badge strip — `✦ Admin · ⚔ Mod`. */
 export function formatAdminBadges(badges: readonly AdminBadgeKey[]): string | null {
   if (badges.length === 0) return null;
@@ -57,19 +102,19 @@ export function formatDiscordLink(username: string | null): string | null {
   return `Linked · @${username}`;
 }
 
-/** Community trust summary + top tags. Mirrors the website TrustCard headline. */
+/**
+ * Community trust summary + tags. Mirrors website semantics: info/account
+ * tags keep summary "Clean" and are listed after an em dash with source/reason.
+ */
 export function formatTrustLine(trust: PlayerTrustStatus | null): string | null {
   if (!trust || !trustIsVisible(trust)) return null;
   if (trust.tags.length === 0 && !trust.safelisted) return null;
 
   const headline = trustSummaryLabel(trust.summary, trust.safelisted);
-  if (trust.tags.length === 0) return `◆ ${headline}`;
+  if (trust.tags.length === 0) return `Community trust: ${headline}`;
 
-  const tags = trust.tags
-    .slice(0, 3)
-    .map((tag) => `${tag.glyph} ${tag.label}${tag.verified === false ? " (unverified)" : ""}`)
-    .join(" · ");
-  return `◆ ${headline}: ${tags}`;
+  const tags = trust.tags.slice(0, 3).map(formatTagChip).join(" · ");
+  return `Community trust: ${headline} — ${tags}`;
 }
 
 /**
