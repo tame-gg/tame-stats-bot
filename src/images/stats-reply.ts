@@ -26,23 +26,34 @@ function safeFilename(ign: string, suffix: string): string {
 /**
  * Compact embed shell — online state + flair only. The stats image is the
  * primary payload; this embed carries context Discord can't bake into PNG.
+ *
+ * Pass `imageFilename` so the attached PNG is referenced via
+ * `attachment://…` and renders *inside* the embed (not as a loose file
+ * above it).
  */
 function buildContextEmbed(
   preview: PlayerPreview,
   section: string,
   session: HypixelSession | null,
   footerSlug: string,
+  imageFilename?: string,
 ): EmbedBuilder {
   const stateLine = session?.online
     ? `*Online — ${compactSession(session)}.*`
     : `*Last seen offline.*`;
 
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setAuthor(themeAuthor(section))
     .setURL(tame.playerUrl(preview.ign))
     .setColor(rankSidebar(preview.rank?.key))
     .setDescription(appendFlairLines(stateLine, preview))
     .setFooter(themeFooter(footerSlug));
+
+  if (imageFilename) {
+    embed.setImage(`attachment://${imageFilename}`);
+  }
+
+  return embed;
 }
 
 /**
@@ -60,9 +71,10 @@ export async function buildPlayerStatsReply(
     return { files: [], embeds: [buildPlayerEmbed(preview, session)] };
   }
 
+  const filename = safeFilename(preview.ign, "stats");
   return {
-    files: [new AttachmentBuilder(buffer, { name: safeFilename(preview.ign, "stats") })],
-    embeds: [buildContextEmbed(preview, "bedwars", session, preview.ign)],
+    files: [new AttachmentBuilder(buffer, { name: filename })],
+    embeds: [buildContextEmbed(preview, "bedwars", session, preview.ign, filename)],
   };
 }
 
@@ -84,14 +96,16 @@ export async function buildGameStatsReply(
     };
   }
 
+  const filename = safeFilename(preview.ign, gameId);
   return {
-    files: [new AttachmentBuilder(buffer, { name: safeFilename(preview.ign, gameId) })],
+    files: [new AttachmentBuilder(buffer, { name: filename })],
     embeds: [
       buildContextEmbed(
         preview,
         `${gameLabel.toLowerCase()} · overall`,
         session,
         `${preview.ign}/${gameId}`,
+        filename,
       ),
     ],
   };
@@ -108,15 +122,18 @@ export async function buildBedwarsStatsReply(
   components: ActionRowBuilder<ButtonBuilder>[],
 ): Promise<ImageReplyParts> {
   const buffer = await renderBedwarsCard(preview, mode);
+  const filename = safeFilename(preview.ign, `bedwars-${mode}`);
 
   return {
-    files: [
-      new AttachmentBuilder(buffer, {
-        name: safeFilename(preview.ign, `bedwars-${mode}`),
-      }),
-    ],
+    files: [new AttachmentBuilder(buffer, { name: filename })],
     embeds: [
-      buildContextEmbed(preview, `bedwars · ${mode}`, session, `${preview.ign}/bedwars`),
+      buildContextEmbed(
+        preview,
+        `bedwars · ${mode}`,
+        session,
+        `${preview.ign}/bedwars`,
+        filename,
+      ),
     ],
     components,
   };
@@ -142,7 +159,8 @@ export async function buildHypixelStatsReply(
       : "?";
   const playedGames = preview.games.filter((g) => g.hasPlayed);
 
-  const embed = buildContextEmbed(preview, "hypixel", session, preview.ign);
+  const filename = safeFilename(preview.ign, "hypixel");
+  const embed = buildContextEmbed(preview, "hypixel", session, preview.ign, filename);
   const extra = [`Network level **✦ ${level}**`, `Games tracked **${playedGames.length}**`];
   if (playedGames.length > 0) {
     extra.push(playedGames.map((g) => g.label).join(" · "));
@@ -151,7 +169,7 @@ export async function buildHypixelStatsReply(
   embed.setDescription([base, ...extra.map((line) => `*${line}*`)].filter(Boolean).join("\n"));
 
   return {
-    files: [new AttachmentBuilder(buffer, { name: safeFilename(preview.ign, "hypixel") })],
+    files: [new AttachmentBuilder(buffer, { name: filename })],
     embeds: [embed],
   };
 }
