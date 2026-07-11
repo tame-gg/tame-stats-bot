@@ -1,4 +1,4 @@
-import type { AdminBadgeKey, PlayerPreview, PlayerTrustStatus, TrustSummary } from "../api/tame.ts";
+import type { AdminBadgeKey, PlayerPreview, PlayerTrustStatus, TrustSource, TrustSummary } from "../api/tame.ts";
 
 const ADMIN_BADGE_META: Record<AdminBadgeKey, { label: string; glyph: string }> = {
   admin: { label: "Admin", glyph: "✦" },
@@ -24,13 +24,18 @@ function trustSummaryLabel(summary: TrustSummary, safelisted: boolean): string {
   }
 }
 
+function liveSources(trust: PlayerTrustStatus): TrustSource[] {
+  return (Object.keys(trust.sources) as TrustSource[]).filter(
+    (id) => trust.sources[id]?.status !== "disabled",
+  );
+}
+
 function trustIsVisible(trust: PlayerTrustStatus): boolean {
   if (trust.tags.length > 0 || trust.safelisted) return true;
-  const bothErrored =
-    trust.sources.seraph.status === "error" && trust.sources.urchin.status === "error";
-  const rateLimited =
-    trust.sources.seraph.status === "rate_limited" &&
-    trust.sources.urchin.status === "rate_limited";
+  const live = liveSources(trust);
+  if (live.length === 0) return false;
+  const bothErrored = live.every((id) => trust.sources[id].status === "error");
+  const rateLimited = live.every((id) => trust.sources[id].status === "rate_limited");
   return !(bothErrored || rateLimited);
 }
 

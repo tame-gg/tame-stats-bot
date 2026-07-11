@@ -97,6 +97,7 @@ Routes (paths unchanged on Ubuntu API):
 | `GET /api/bot/session/{uuid}`      | bot bearer  | Hypixel `/v2/status` (cached 30s)    |
 | `GET /api/bot/search?q=&limit=`    | bot bearer  | Tracked-roster prefix search         |
 | `GET /api/bot/leaderboard?limit=`  | bot bearer  | Top-N Bedwars leaderboard preview    |
+| `GET /api/bot/tags?players=`       | bot bearer  | Live multi-provider trust tags       |
 | `GET /api/bot/recent?limit=`       | bot bearer  | Most-recently-added tracked players  |
 | `GET /api/bot/guild?q=`            | bot bearer  | Hypixel guild summary + members      |
 | `GET /api/hypixel-status`          | public      | Hypixel network status (used by /serverstatus) |
@@ -114,6 +115,9 @@ Routes (paths unchanged on Ubuntu API):
 | `/duels <ign>`                       | Duels detail (KDR, WLR, current/best winstreak, wins)      |
 | `/murdermystery <ign>`               | Murder Mystery detail (kills, games, role wins)            |
 | `/buildbattle <ign>`                 | Build Battle detail (games, correct guesses, votes)        |
+| `/tags <players>`                    | Live community tags (Coral + Urchin + Seraph + …)          |
+| `/blacklist <players>`               | Alias of `/tags`                                           |
+| `/bulktags <players>`                | Alias of `/tags` for multi-player lookups                  |
 | `/compare <ign1> <ign2> [ign3] [ign4]` | OG compare image + per-player Bedwars FKDR row           |
 | `/live <ign>`                        | Current Hypixel session + button to the live tracker page  |
 | `/guild <name>`                      | Hypixel guild lookup (members, exp, created, preferred)    |

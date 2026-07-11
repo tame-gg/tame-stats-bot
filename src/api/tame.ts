@@ -56,7 +56,15 @@ export type TrustTagKey =
   | "info"
   | "account";
 
-export type TrustSource = "urchin" | "seraph";
+export type TrustSource =
+  | "coral"
+  | "urchin"
+  | "seraph"
+  | "vega"
+  | "winstreak"
+  | "antisniper"
+  | "celestia"
+  | "astrus";
 
 export type TrustSourceStatus = "ok" | "disabled" | "error" | "rate_limited";
 
@@ -76,15 +84,27 @@ export type TrustTag = {
   tone: "danger" | "warn" | "neutral" | "ok";
 };
 
+export type TrustSourceState = { status: TrustSourceStatus; error?: string };
+
 export type PlayerTrustStatus = {
   summary: TrustSummary;
   tags: TrustTag[];
   safelisted: boolean;
   fetchedAt: number;
-  sources: {
-    seraph: { status: TrustSourceStatus; error?: string };
-    urchin: { status: TrustSourceStatus; error?: string };
-  };
+  sources: Record<TrustSource, TrustSourceState>;
+};
+
+export type BotTagLookupResult = {
+  query: string;
+  uuid: string | null;
+  ign: string | null;
+  trust: PlayerTrustStatus | null;
+  error: string | null;
+};
+
+export type BotTagsResponse = {
+  results: BotTagLookupResult[];
+  providers: TrustSource[];
 };
 
 export type BedwarsCardMeta = {
@@ -114,7 +134,7 @@ export type PlayerPreview = {
   adminBadges: AdminBadgeKey[];
   /** Most-recently-linked Discord username (no @-prefix). */
   discordUsername: string | null;
-  /** Community blacklist tags (Urchin + Seraph), when the feature is on. */
+  /** Community blacklist tags (Coral + Urchin + Seraph + …), when the feature is on. */
   trust: PlayerTrustStatus | null;
   /** Bedwars star progress + resource totals for stat cards. */
   bedwars?: BedwarsCardMeta | null;
@@ -519,7 +539,7 @@ export const tame = {
   },
 
   /**
-   * Bot-authenticated preview with live Urchin + Seraph trust. Same shape as
+   * Bot-authenticated preview with live community trust. Same shape as
    * `preview()` but hits `/api/bot/preview/{uuid}` so tags are current on
    * every per-player command.
    */
@@ -533,6 +553,17 @@ export const tame = {
       if (err instanceof TameApiError && err.kind === "not_found") return null;
       throw err;
     }
+  },
+
+  /**
+   * Live multi-player trust lookup (persists to DB). Used by /tags and aliases.
+   */
+  async tags(players: string[]): Promise<BotTagsResponse> {
+    const q = encodeURIComponent(players.join(","));
+    return await requestJson<BotTagsResponse>(`/api/bot/tags?players=${q}`, {
+      withBotAuth: true,
+      timeoutMs: 25_000,
+    });
   },
 
   /**
