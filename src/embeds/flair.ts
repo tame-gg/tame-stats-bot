@@ -25,17 +25,18 @@ function trustSummaryLabel(summary: TrustSummary, safelisted: boolean): string {
 }
 
 function liveSources(trust: PlayerTrustStatus): TrustSource[] {
-  return (Object.keys(trust.sources) as TrustSource[]).filter(
-    (id) => trust.sources[id]?.status !== "disabled",
-  );
+  return (Object.keys(trust.sources ?? {}) as TrustSource[]).filter((id) => {
+    const status = trust.sources?.[id]?.status;
+    return status != null && status !== "disabled";
+  });
 }
 
 function trustIsVisible(trust: PlayerTrustStatus): boolean {
   if (trust.tags.length > 0 || trust.safelisted) return true;
   const live = liveSources(trust);
   if (live.length === 0) return false;
-  const bothErrored = live.every((id) => trust.sources[id].status === "error");
-  const rateLimited = live.every((id) => trust.sources[id].status === "rate_limited");
+  const bothErrored = live.every((id) => trust.sources?.[id]?.status === "error");
+  const rateLimited = live.every((id) => trust.sources?.[id]?.status === "rate_limited");
   return !(bothErrored || rateLimited);
 }
 
