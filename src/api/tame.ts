@@ -64,7 +64,8 @@ export type TrustSource =
   | "winstreak"
   | "antisniper"
   | "celestia"
-  | "astrus";
+  | "astrus"
+  | "manual";
 
 export type TrustSourceStatus = "ok" | "disabled" | "error" | "rate_limited";
 
@@ -419,7 +420,15 @@ async function requestJson<T>(path: string, opts: RequestOpts): Promise<T> {
         throw lastError;
       }
       if (res.status >= 400 && res.status < 500) {
-        throw new TameApiError("client", `HTTP ${res.status} from ${path}`, res.status);
+        let reason = `HTTP ${res.status} from ${path}`;
+        try {
+          const body = (await res.json()) as { message?: unknown; error?: unknown };
+          if (typeof body.message === "string" && body.message.length > 0) reason = body.message;
+          else if (typeof body.error === "string" && body.error.length > 0) reason = body.error;
+        } catch {
+          /* keep default */
+        }
+        throw new TameApiError("client", reason, res.status);
       }
       if (res.status >= 500) {
         lastError = new TameApiError("server", `HTTP ${res.status} from ${path}`, res.status);
@@ -563,6 +572,32 @@ export const tame = {
     return await requestJson<BotTagsResponse>(`/api/bot/tags?players=${q}`, {
       withBotAuth: true,
       timeoutMs: 25_000,
+    });
+  },
+
+  /** Submit a community trust tag via `/tag add`. */
+  async addTrustTag(input: {
+    player: string;
+    tagKey: string;
+    description: string;
+    discordUserId: string;
+    discordUsername: string;
+  }): Promise<{
+    ok: true;
+    tag: {
+      id: number;
+      playerUuid: string;
+      playerIgn: string;
+      tagKey: string;
+      description: string;
+      createdAt: number;
+    };
+  }> {
+    return await requestJson(`/api/bot/trust-tags`, {
+      withBotAuth: true,
+      method: "POST",
+      timeoutMs: 20_000,
+      body: input,
     });
   },
 

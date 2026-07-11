@@ -12,6 +12,7 @@ const TRUST_SOURCE_LABELS: Record<TrustSource, string> = {
   antisniper: "Antisniper",
   celestia: "Celestia",
   astrus: "Astrus",
+  manual: "tame.gg",
 };
 
 const MAX_PLAYERS = 10;

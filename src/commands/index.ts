@@ -21,12 +21,14 @@ import { unwatchCommand } from "./unwatch.ts";
 import { watchCommand } from "./watch.ts";
 import { watchlistCommand } from "./watchlist.ts";
 import { tagsCommand, blacklistCommand, bulktagsCommand } from "./tags.ts";
+import { tagCommand } from "./tag.ts";
 import type { BotCommand } from "./types.ts";
 
 export const commands: BotCommand[] = [
   statsCommand,
   hypixelCommand,
   ...gameCommands,
+  tagCommand,
   tagsCommand,
   blacklistCommand,
   bulktagsCommand,
