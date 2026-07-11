@@ -70,3 +70,4 @@ export const tagCommand: BotCommand = {
     }
   },
 };
+tagCommand.json = tagCommand.data.toJSON();
