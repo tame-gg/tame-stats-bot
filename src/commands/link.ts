@@ -1,6 +1,6 @@
 import { MessageFlags, SlashCommandBuilder } from "discord.js";
-import { tame } from "../api/tame.ts";
-import { getLinkForUser, upsertLink } from "../db.ts";
+import { tame, TameApiError } from "../api/tame.ts";
+import { getLinkForUser, listLinksForUser, upsertLink } from "../db.ts";
 import { log } from "../log.ts";
 import type { BotCommand } from "./types.ts";
 
@@ -16,7 +16,7 @@ function normalizeDiscordHandle(raw: string): string {
 export const linkCommand: BotCommand = {
   data: new SlashCommandBuilder()
     .setName("link")
-    .setDescription("Link your Discord account to a Minecraft IGN (verified via Hypixel /socials).")
+    .setDescription("Link a Minecraft IGN to your Discord (verified via Hypixel /socials).")
     .addStringOption((option) =>
       option.setName("ign").setDescription("Minecraft username").setRequired(true).setAutocomplete(true),
     ),
@@ -29,10 +29,10 @@ export const linkCommand: BotCommand = {
   async execute(interaction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const ign = interaction.options.getString("ign", true);
-    const existingLink = getLinkForUser(interaction.user.id);
-
-    if (existingLink) {
-      await interaction.editReply(`Already linked to ${existingLink.ign}!`);
+    const existingLinks = listLinksForUser(interaction.user.id);
+    const already = existingLinks.find((row) => row.ign.toLowerCase() === ign.toLowerCase());
+    if (already) {
+      await interaction.editReply(`Already linked to **${already.ign}**. Use \`/switch\` to make it active.`);
       return;
     }
 
@@ -77,12 +77,12 @@ export const linkCommand: BotCommand = {
       return;
     }
 
-    // Save to the website/Postgres first. If this fails, do not create the
-    // local link or report success; the user can retry without getting stuck.
+    // Save to Postgres first. If this fails, do not create the local link.
     try {
       await tame.pushDiscordLink({
         discordUserId: interaction.user.id,
         discordUsername: interaction.user.username,
+        discordTag: interaction.user.tag,
         uuid: socials.uuid,
         ign: socials.ign,
         guildId: interaction.guildId,
@@ -90,6 +90,18 @@ export const linkCommand: BotCommand = {
       });
     } catch (err) {
       log.warn({ err, userId: interaction.user.id }, "discord-link mirror push failed");
+      if (err instanceof TameApiError && err.status === 409) {
+        await interaction.editReply(
+          `**${socials.ign}** is already claimed by another Discord account. Ask staff if this is a dispute.`,
+        );
+        return;
+      }
+      if (err instanceof TameApiError && err.status === 403) {
+        await interaction.editReply(
+          "Postgres refused the link (Hypixel socials mismatch). Fix `/socials` and try again.",
+        );
+        return;
+      }
       await interaction.editReply(
         "Verified your IGN, but couldn't save the link to Postgres. Try /link again in a moment.",
       );
@@ -98,8 +110,8 @@ export const linkCommand: BotCommand = {
 
     try {
       upsertLink(interaction.user.id, socials.uuid, socials.ign, interaction.guildId);
-      const saved = getLinkForUser(interaction.user.id);
-      if (!saved || saved.uuid !== socials.uuid) {
+      const saved = listLinksForUser(interaction.user.id).find((row) => row.uuid === socials!.uuid);
+      if (!saved) {
         throw new Error("link verification read-after-write failed");
       }
     } catch (err) {
@@ -110,8 +122,13 @@ export const linkCommand: BotCommand = {
       return;
     }
 
+    const active = getLinkForUser(interaction.user.id);
+    const extra =
+      existingLinks.length > 0
+        ? ` You now have **${existingLinks.length + 1}** linked accounts. Active: **${active?.ign ?? socials.ign}**.`
+        : "";
     await interaction.editReply(
-      `Linked you to **${socials.ign}** ✓ (verified via Hypixel /socials)`,
+      `Linked you to **${socials.ign}** ✓ (verified via Hypixel /socials).${extra}`,
     );
   },
 };

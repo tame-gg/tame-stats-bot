@@ -22,6 +22,12 @@ export type LinkRow = {
   linked_at: number;
 };
 
+export type ActiveAccountRow = {
+  discord_user_id: string;
+  uuid: string;
+  updated_at: number;
+};
+
 export type GuildConfigRow = {
   guild_id: string;
   alert_channel_id: string | null;
@@ -61,13 +67,22 @@ export function migrate(): void {
     CREATE INDEX IF NOT EXISTS watches_uuid_idx ON watches(uuid);
 
     CREATE TABLE IF NOT EXISTS links (
-      discord_user_id TEXT PRIMARY KEY,
+      discord_user_id TEXT NOT NULL,
       uuid            TEXT NOT NULL,
       ign             TEXT NOT NULL,
       guild_id        TEXT,
-      linked_at       INTEGER NOT NULL
+      linked_at       INTEGER NOT NULL,
+      PRIMARY KEY (discord_user_id, uuid)
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS links_uuid_uidx ON links(uuid);
     CREATE INDEX IF NOT EXISTS links_guild_idx ON links(guild_id);
+    CREATE INDEX IF NOT EXISTS links_discord_user_id_idx ON links(discord_user_id);
+
+    CREATE TABLE IF NOT EXISTS active_accounts (
+      discord_user_id TEXT PRIMARY KEY,
+      uuid            TEXT NOT NULL,
+      updated_at      INTEGER NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS guild_config (
       guild_id          TEXT PRIMARY KEY,
@@ -104,10 +119,71 @@ export function migrate(): void {
   ensureColumn("watches", "expiry_notified", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("watches", "last_refresh_at", "INTEGER NOT NULL DEFAULT 0");
 
+  migrateLinksToMultiAccount();
+
   const now = Date.now();
   db.exec(`
     UPDATE watches SET expires_at = added_at + ${WATCH_DURATION_MS}
     WHERE expires_at IS NULL OR expires_at = 0;
+  `);
+}
+
+/**
+ * Rebuild `links` from PK(discord_user_id) → PK(discord_user_id, uuid)
+ * and seed `active_accounts` from existing rows.
+ */
+function migrateLinksToMultiAccount(): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS active_accounts (
+      discord_user_id TEXT PRIMARY KEY,
+      uuid            TEXT NOT NULL,
+      updated_at      INTEGER NOT NULL
+    );
+  `);
+
+  const linkCols = db.query(`PRAGMA table_info(links)`).all() as Array<{ name: string }>;
+  if (linkCols.length === 0) return;
+
+  // Detect legacy single-PK schema: PRIMARY KEY on discord_user_id only
+  // (no composite). SQLite exposes pk=1 on the single key column.
+  const pkCols = linkCols.filter((col) => (col as { name: string; pk?: number }).pk);
+  const isLegacy =
+    pkCols.length === 1 && pkCols[0]?.name === "discord_user_id";
+
+  if (isLegacy) {
+    db.exec(`
+      CREATE TABLE links_multi (
+        discord_user_id TEXT NOT NULL,
+        uuid            TEXT NOT NULL,
+        ign             TEXT NOT NULL,
+        guild_id        TEXT,
+        linked_at       INTEGER NOT NULL,
+        PRIMARY KEY (discord_user_id, uuid)
+      );
+      INSERT OR IGNORE INTO links_multi (discord_user_id, uuid, ign, guild_id, linked_at)
+        SELECT discord_user_id, uuid, ign, guild_id, linked_at FROM links;
+      DROP TABLE links;
+      ALTER TABLE links_multi RENAME TO links;
+      CREATE UNIQUE INDEX IF NOT EXISTS links_uuid_uidx ON links(uuid);
+      CREATE INDEX IF NOT EXISTS links_guild_idx ON links(guild_id);
+      CREATE INDEX IF NOT EXISTS links_discord_user_id_idx ON links(discord_user_id);
+    `);
+  } else {
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS links_uuid_uidx ON links(uuid);`);
+    db.exec(`CREATE INDEX IF NOT EXISTS links_discord_user_id_idx ON links(discord_user_id);`);
+  }
+
+  // Backfill active from newest link per Discord user when missing
+  db.exec(`
+    INSERT OR IGNORE INTO active_accounts (discord_user_id, uuid, updated_at)
+    SELECT l.discord_user_id, l.uuid, l.linked_at
+    FROM links l
+    INNER JOIN (
+      SELECT discord_user_id, MAX(linked_at) AS max_at
+      FROM links
+      GROUP BY discord_user_id
+    ) m ON l.discord_user_id = m.discord_user_id AND l.linked_at = m.max_at
+    WHERE l.discord_user_id NOT IN (SELECT discord_user_id FROM active_accounts);
   `);
 }
 
@@ -157,18 +233,39 @@ const updateLastRefreshQuery = db.query(
 const upsertLinkQuery = db.query(`
   INSERT INTO links (discord_user_id, uuid, ign, guild_id, linked_at)
   VALUES (?, ?, ?, ?, ?)
-  ON CONFLICT(discord_user_id) DO UPDATE SET
-    uuid = excluded.uuid,
+  ON CONFLICT(discord_user_id, uuid) DO UPDATE SET
     ign = excluded.ign,
     guild_id = excluded.guild_id,
     linked_at = excluded.linked_at
 `);
-const deleteLinkQuery = db.query("DELETE FROM links WHERE discord_user_id = ?");
-const getLinkForUserQuery = db.query(
-  "SELECT discord_user_id, uuid, ign, guild_id, linked_at FROM links WHERE discord_user_id = ? LIMIT 1",
+const deleteLinkByUuidQuery = db.query(
+  "DELETE FROM links WHERE discord_user_id = ? AND uuid = ?",
+);
+const deleteAllLinksQuery = db.query("DELETE FROM links WHERE discord_user_id = ?");
+const getLinksForUserQuery = db.query(
+  "SELECT discord_user_id, uuid, ign, guild_id, linked_at FROM links WHERE discord_user_id = ? ORDER BY linked_at DESC",
+);
+const getLinkByIgnQuery = db.query(
+  "SELECT discord_user_id, uuid, ign, guild_id, linked_at FROM links WHERE discord_user_id = ? AND lower(ign) = lower(?) LIMIT 1",
+);
+const getLinkByUuidQuery = db.query(
+  "SELECT discord_user_id, uuid, ign, guild_id, linked_at FROM links WHERE discord_user_id = ? AND uuid = ? LIMIT 1",
 );
 const getLinksForGuildQuery = db.query(
   "SELECT discord_user_id, uuid, ign, guild_id, linked_at FROM links WHERE guild_id = ? OR guild_id IS NULL",
+);
+const getActiveAccountQuery = db.query(
+  "SELECT discord_user_id, uuid, updated_at FROM active_accounts WHERE discord_user_id = ? LIMIT 1",
+);
+const upsertActiveAccountQuery = db.query(`
+  INSERT INTO active_accounts (discord_user_id, uuid, updated_at)
+  VALUES (?, ?, ?)
+  ON CONFLICT(discord_user_id) DO UPDATE SET
+    uuid = excluded.uuid,
+    updated_at = excluded.updated_at
+`);
+const deleteActiveAccountQuery = db.query(
+  "DELETE FROM active_accounts WHERE discord_user_id = ?",
 );
 
 const getGuildConfigQuery = db.query(
@@ -246,9 +343,13 @@ export function touchWatchRefresh(discordUserId: string, uuid: string, at = Date
 }
 
 export function upsertLink(discordUserId: string, uuid: string, ign: string, guildId: string | null): void {
-  const existing = getLinkForUser(discordUserId);
+  const hadAny = listLinksForUser(discordUserId).length > 0;
   upsertLinkQuery.run(discordUserId, uuid, ign, guildId, Date.now());
-  if (!existing) {
+  const active = getActiveAccount(discordUserId);
+  if (!active) {
+    setActiveAccount(discordUserId, uuid);
+  }
+  if (!hadAny) {
     import("./telemetry/index.ts").then(({ telemetryCounters }) => telemetryCounters.linkAdd());
   }
 }
@@ -259,8 +360,12 @@ export function upsertLinkAt(
   ign: string,
   guildId: string | null,
   linkedAtMs: number,
+  opts?: { active?: boolean },
 ): void {
   upsertLinkQuery.run(discordUserId, uuid, ign, guildId, linkedAtMs);
+  if (opts?.active || !getActiveAccount(discordUserId)) {
+    setActiveAccount(discordUserId, uuid, linkedAtMs);
+  }
 }
 
 export function listAllLinks(): LinkRow[] {
@@ -269,11 +374,21 @@ export function listAllLinks(): LinkRow[] {
     .all() as LinkRow[];
 }
 
+export function listLinksForUser(discordUserId: string): LinkRow[] {
+  return getLinksForUserQuery.all(discordUserId) as LinkRow[];
+}
+
 const countLinksQuery = db.query("SELECT count(*) AS count FROM links");
+const countLinkedUsersQuery = db.query("SELECT count(DISTINCT discord_user_id) AS count FROM links");
 const countWatchesQuery = db.query("SELECT count(*) AS count FROM watches WHERE expires_at > ?");
 
 export function countLinks(): number {
   const row = countLinksQuery.get() as { count: number } | null;
+  return Number(row?.count ?? 0);
+}
+
+export function countLinkedUsers(): number {
+  const row = countLinkedUsersQuery.get() as { count: number } | null;
   return Number(row?.count ?? 0);
 }
 
@@ -282,14 +397,66 @@ export function countWatches(): number {
   return Number(row?.count ?? 0);
 }
 
-export function deleteLink(discordUserId: string): boolean {
-  const removed = deleteLinkQuery.run(discordUserId).changes > 0;
-  if (removed) import("./telemetry/index.ts").then(({ telemetryCounters }) => telemetryCounters.linkRemove());
-  return removed;
+export function getActiveAccount(discordUserId: string): ActiveAccountRow | null {
+  return (getActiveAccountQuery.get(discordUserId) as ActiveAccountRow | null) ?? null;
 }
 
+export function setActiveAccount(discordUserId: string, uuid: string, updatedAt = Date.now()): void {
+  upsertActiveAccountQuery.run(discordUserId, uuid, updatedAt);
+}
+
+export function switchActiveAccount(discordUserId: string, uuid: string): boolean {
+  const owned = getLinkByUuidQuery.get(discordUserId, uuid) as LinkRow | null;
+  if (!owned) return false;
+  setActiveAccount(discordUserId, uuid);
+  return true;
+}
+
+/** Remove one link by uuid; reassign active if needed. */
+export function deleteLinkByUuid(discordUserId: string, uuid: string): boolean {
+  const removed = deleteLinkByUuidQuery.run(discordUserId, uuid).changes > 0;
+  if (!removed) return false;
+  const active = getActiveAccount(discordUserId);
+  if (active?.uuid === uuid) {
+    deleteActiveAccountQuery.run(discordUserId);
+    const next = listLinksForUser(discordUserId)[0];
+    if (next) setActiveAccount(discordUserId, next.uuid);
+  }
+  if (listLinksForUser(discordUserId).length === 0) {
+    import("./telemetry/index.ts").then(({ telemetryCounters }) => telemetryCounters.linkRemove());
+  }
+  return true;
+}
+
+/** Remove one link by IGN (case-insensitive). */
+export function deleteLinkByIgn(discordUserId: string, ign: string): LinkRow | null {
+  const row = getLinkByIgnQuery.get(discordUserId, ign) as LinkRow | null;
+  if (!row) return null;
+  deleteLinkByUuid(discordUserId, row.uuid);
+  return row;
+}
+
+/** Remove every link for a Discord user (legacy unlink-all). */
+export function deleteLink(discordUserId: string): boolean {
+  const had = listLinksForUser(discordUserId).length > 0;
+  deleteAllLinksQuery.run(discordUserId);
+  deleteActiveAccountQuery.run(discordUserId);
+  if (had) import("./telemetry/index.ts").then(({ telemetryCounters }) => telemetryCounters.linkRemove());
+  return had;
+}
+
+/**
+ * Active linked account for defaults (/stats, etc.). Falls back to newest link.
+ */
 export function getLinkForUser(discordUserId: string): LinkRow | null {
-  return (getLinkForUserQuery.get(discordUserId) as LinkRow | null) ?? null;
+  const links = listLinksForUser(discordUserId);
+  if (links.length === 0) return null;
+  const active = getActiveAccount(discordUserId);
+  if (active) {
+    const match = links.find((row) => row.uuid === active.uuid);
+    if (match) return match;
+  }
+  return links[0] ?? null;
 }
 
 export function getLinksForGuild(guildId: string): LinkRow[] {

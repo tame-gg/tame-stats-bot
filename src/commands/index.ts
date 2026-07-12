@@ -17,6 +17,8 @@ import { topPlayersCommand } from "./topplayers.ts";
 import { trackedCommand } from "./tracked.ts";
 import { trendingCommand } from "./trending.ts";
 import { unlinkCommand } from "./unlink.ts";
+import { switchCommand } from "./switch.ts";
+import { accountsCommand } from "./accounts.ts";
 import { unwatchCommand } from "./unwatch.ts";
 import { watchCommand } from "./watch.ts";
 import { watchlistCommand } from "./watchlist.ts";
@@ -50,6 +52,8 @@ export const commands: BotCommand[] = [
   watchlistCommand,
   linkCommand,
   unlinkCommand,
+  switchCommand,
+  accountsCommand,
   leaderboardCommand,
 ];
 

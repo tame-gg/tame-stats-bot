@@ -627,19 +627,20 @@ export const tame = {
   },
 
   /**
-   * Mirror a successful /link to tame.gg/api's `discord_links` table so
-   * the website can render the Discord chip on the player profile and the
-   * admin panel sees the latest roster. Best-effort — failures should log
-   * but not block the local upsert (bot SQLite is the source of truth).
+   * Mirror a successful /link to tame.gg Postgres `discord_links`.
+   * Postgres is SoT; local SQLite is a cache.
    */
   async pushDiscordLink(payload: {
     discordUserId: string;
     discordUsername: string;
+    discordTag?: string;
     uuid: string;
     ign: string;
     guildId: string | null;
     /** Unix seconds. */
     linkedAt: number;
+    /** Orphan sync / cold-start push — skip server-side Hypixel re-verify. */
+    skipSocialsVerify?: boolean;
   }): Promise<void> {
     const url = `${apiBaseUrl}/api/bot/discord-link`;
     const startedAt = performance.now();
@@ -663,8 +664,9 @@ export const tame = {
     }
   },
 
-  async removeDiscordLink(discordUserId: string): Promise<void> {
-    const url = `${apiBaseUrl}/api/bot/discord-link/${encodeURIComponent(discordUserId)}`;
+  async removeDiscordLink(discordUserId: string, uuid?: string): Promise<void> {
+    const qs = uuid ? `?uuid=${encodeURIComponent(uuid)}` : "";
+    const url = `${apiBaseUrl}/api/bot/discord-link/${encodeURIComponent(discordUserId)}${qs}`;
     const startedAt = performance.now();
     const res = await fetch(url, {
       method: "DELETE",
@@ -685,6 +687,29 @@ export const tame = {
     }
   },
 
+  async switchDiscordLink(discordUserId: string, uuid: string): Promise<void> {
+    const url = `${apiBaseUrl}/api/bot/discord-link/switch`;
+    const startedAt = performance.now();
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${env.TAME_BOT_TOKEN}`,
+      },
+      body: JSON.stringify({ discordUserId, uuid }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    const ms = Math.round(performance.now() - startedAt);
+    log.info({ method: "POST", url: "/api/bot/discord-link/switch", status: res.status, ms }, "tame api call");
+    if (!res.ok) {
+      throw new TameApiError(
+        res.status === 401 ? "unauthorized" : res.status >= 500 ? "server" : "client",
+        `HTTP ${res.status} from /api/bot/discord-link/switch`,
+        res.status,
+      );
+    }
+  },
+
   /** Full discord_links roster for cold-start resync from Postgres. */
   async listDiscordLinks(): Promise<
     Array<{
@@ -694,6 +719,8 @@ export const tame = {
       ign: string;
       guildId: string | null;
       linkedAt: number;
+      active?: boolean;
+      activeUuid?: string | null;
     }>
   > {
     return requestJson("/api/bot/discord-links", { withBotAuth: true, timeoutMs: 15_000 });

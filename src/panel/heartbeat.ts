@@ -2,6 +2,7 @@ import { ActivityType, type Activity, type Client, type PresenceStatus } from "d
 import { tame } from "../api/tame.ts";
 import { applyPresenceConfig } from "../presence.ts";
 import {
+  countLinkedUsers,
   countLinks,
   countWatches,
   getDistinctWatchedPlayers,
@@ -142,7 +143,7 @@ export function collectHeartbeatPayload(client: Client<true>): HeartbeatPayload 
       guildId: link.guild_id,
       linkedAt: Math.floor(link.linked_at / 1000),
     })),
-    linkedUserCount: countLinks(),
+    linkedUserCount: countLinkedUsers(),
     watchedPlayers: watched.map((row) => ({
       uuid: row.uuid,
       ign: row.ign,

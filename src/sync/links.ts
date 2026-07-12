@@ -26,7 +26,12 @@ export async function syncLinksFromPanel(): Promise<{ synced: number; before: nu
           ? row.linkedAt
           : row.linkedAt * 1000
         : Date.now();
-    upsertLinkAt(row.discordUserId, row.uuid, row.ign, row.guildId ?? null, linkedAtMs);
+    const isActive =
+      row.active === true ||
+      (typeof row.activeUuid === "string" && row.activeUuid === row.uuid);
+    upsertLinkAt(row.discordUserId, row.uuid, row.ign, row.guildId ?? null, linkedAtMs, {
+      active: isActive,
+    });
   }
 
   const after = countLinks();
@@ -45,25 +50,28 @@ export async function syncLinksOnReady(client: Client<true>): Promise<void> {
   const local = listAllLinks();
   if (local.length === 0) return;
 
-  let remoteIds: Set<string>;
+  let remoteKeys: Set<string>;
   try {
     const remote = await tame.listDiscordLinks();
-    remoteIds = new Set(remote.map((r) => r.discordUserId));
+    remoteKeys = new Set(remote.map((r) => `${r.discordUserId}:${r.uuid}`));
   } catch {
     return;
   }
 
   for (const link of local) {
-    if (remoteIds.has(link.discord_user_id)) continue;
+    const key = `${link.discord_user_id}:${link.uuid}`;
+    if (remoteKeys.has(key)) continue;
     try {
       const user = await client.users.fetch(link.discord_user_id).catch(() => null);
       await tame.pushDiscordLink({
         discordUserId: link.discord_user_id,
         discordUsername: user?.username ?? link.discord_user_id,
+        discordTag: user?.tag,
         uuid: link.uuid,
         ign: link.ign,
         guildId: link.guild_id,
         linkedAt: Math.floor(link.linked_at / 1000),
+        skipSocialsVerify: true,
       });
       log.info({ userId: link.discord_user_id, ign: link.ign }, "pushed orphan local link to Postgres");
     } catch (err) {
