@@ -726,6 +726,49 @@ export const tame = {
     return requestJson("/api/bot/discord-links", { withBotAuth: true, timeoutMs: 15_000 });
   },
 
+  /** Postgres SoT personal watches for a Discord user (shared with panel). */
+  async getWatches(discordUserId: string): Promise<{
+    watches: Array<{ uuid: string; ign: string; createdAt: number }>;
+  }> {
+    return requestJson(`/api/bot/watches/${encodeURIComponent(discordUserId)}`, {
+      withBotAuth: true,
+      timeoutMs: 15_000,
+    });
+  },
+
+  async putWatches(
+    discordUserId: string,
+    players: string[],
+  ): Promise<{ ok: boolean; watches: Array<{ uuid: string; ign: string; createdAt: number }> }> {
+    return requestJson(`/api/bot/watches/${encodeURIComponent(discordUserId)}`, {
+      withBotAuth: true,
+      method: "PUT",
+      body: { players },
+      timeoutMs: 30_000,
+    });
+  },
+
+  async getNotificationPrefs(discordUserId: string): Promise<{
+    prefs: { watchAlerts: boolean; appealUpdates: boolean; dmDigest: boolean };
+  }> {
+    return requestJson(`/api/bot/notification-prefs/${encodeURIComponent(discordUserId)}`, {
+      withBotAuth: true,
+      timeoutMs: 10_000,
+    });
+  },
+
+  async putNotificationPrefs(
+    discordUserId: string,
+    prefs: Partial<{ watchAlerts: boolean; appealUpdates: boolean; dmDigest: boolean }>,
+  ): Promise<{ ok: boolean; prefs: { watchAlerts: boolean; appealUpdates: boolean; dmDigest: boolean } }> {
+    return requestJson(`/api/bot/notification-prefs/${encodeURIComponent(discordUserId)}`, {
+      withBotAuth: true,
+      method: "PUT",
+      body: { prefs },
+      timeoutMs: 10_000,
+    });
+  },
+
   /** Periodic telemetry for the tame.gg admin Discord bot dashboard. */
   async postHeartbeat(payload: Record<string, unknown>): Promise<{ presence?: PresenceConfig }> {
     const body = await requestJson<{ ok?: boolean; presence?: PresenceConfig }>("/api/bot/heartbeat", {
